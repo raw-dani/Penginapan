@@ -1,0 +1,129 @@
+module.exports = {
+  up: async (queryInterface, Sequelize) => {
+    await queryInterface.createTable('guest_profiles', {
+      id: {
+        type: Sequelize.INTEGER,
+        primaryKey: true,
+        autoIncrement: true
+      },
+      user_id: {
+        type: Sequelize.INTEGER,
+        allowNull: false,
+        unique: true,
+        references: {
+          model: 'users',
+          key: 'id'
+        }
+      },
+      date_of_birth: {
+        type: Sequelize.DATEONLY,
+        allowNull: true
+      },
+      gender: {
+        type: Sequelize.ENUM('male', 'female', 'other'),
+        allowNull: true
+      },
+      nationality: {
+        type: Sequelize.STRING(50),
+        allowNull: true
+      },
+      id_type: {
+        type: Sequelize.ENUM('ktp', 'passport', 'sim', 'npwp', 'other'),
+        allowNull: true
+      },
+      id_number: {
+        type: Sequelize.STRING(100),
+        allowNull: true,
+        unique: true
+      },
+      address: {
+        type: Sequelize.TEXT,
+        allowNull: true
+      },
+      city: {
+        type: Sequelize.STRING(100),
+        allowNull: true
+      },
+      state: {
+        type: Sequelize.STRING(100),
+        allowNull: true
+      },
+      country: {
+        type: Sequelize.STRING(100),
+        allowNull: true
+      },
+      postal_code: {
+        type: Sequelize.STRING(20),
+        allowNull: true
+      },
+      emergency_contact_name: {
+        type: Sequelize.STRING(100),
+        allowNull: true
+      },
+      emergency_contact_phone: {
+        type: Sequelize.STRING(20),
+        allowNull: true
+      },
+      emergency_contact_relationship: {
+        type: Sequelize.STRING(50),
+        allowNull: true
+      },
+      preferred_language: {
+        type: Sequelize.STRING(10),
+        allowNull: true,
+        defaultValue: 'id'
+      },
+      dietary_restrictions: {
+        type: Sequelize.TEXT,
+        allowNull: true
+      },
+      special_requirements: {
+        type: Sequelize.TEXT,
+        allowNull: true
+      },
+      loyalty_tier: {
+        type: Sequelize.ENUM('bronze', 'silver', 'gold', 'platinum'),
+        allowNull: true,
+        defaultValue: 'bronze'
+      },
+      loyalty_points: {
+        type: Sequelize.INTEGER,
+        allowNull: true,
+        defaultValue: 0
+      },
+      vip_status: {
+        type: Sequelize.BOOLEAN,
+        allowNull: true,
+        defaultValue: false
+      },
+      notes: {
+        type: Sequelize.TEXT,
+        allowNull: true
+      },
+      profile_photo: {
+        type: Sequelize.STRING(255),
+        allowNull: true
+      },
+      created_at: {
+        type: Sequelize.DATE,
+        allowNull: false,
+        defaultValue: Sequelize.fn('CURRENT_TIMESTAMP')
+      },
+      updated_at: {
+        type: Sequelize.DATE,
+        allowNull: false,
+        defaultValue: Sequelize.fn('CURRENT_TIMESTAMP')
+      }
+    })
+
+    await queryInterface.addIndex('guest_profiles', ['user_id'])
+    await queryInterface.addIndex('guest_profiles', ['nationality'])
+    await queryInterface.addIndex('guest_profiles', ['id_type', 'id_number'])
+    await queryInterface.addIndex('guest_profiles', ['loyalty_tier'])
+    await queryInterface.addIndex('guest_profiles', ['vip_status'])
+  },
+
+  down: async (queryInterface, Sequelize) => {
+    await queryInterface.dropTable('guest_profiles')
+  }
+}
