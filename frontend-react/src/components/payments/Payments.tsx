@@ -29,6 +29,7 @@ import {
   FormControl,
   InputLabel,
   Select,
+  Divider,
 } from '@mui/material';
 import {
   Payment,
@@ -86,6 +87,23 @@ interface PaymentRecord {
       type: {
         name: string;
       };
+    };
+    voucher_usages?: Array<{
+      id: number;
+      voucher: {
+        name: string;
+        code: string;
+      };
+      discount_amount: number;
+      applied_at: string;
+    }>;
+    discount_applied?: {
+      id: number;
+      name: string;
+      discount_type: 'percentage' | 'fixed';
+      discount_value: number;
+      discount_amount: number;
+      applied_at: string;
     };
   };
   // Extension payment indicator
@@ -705,6 +723,40 @@ const Payments: React.FC = () => {
                       <Typography variant="body2" color="text.secondary">
                         This payment covers accommodation from {new Date(selectedPayment.payment_period.check_in_date).toLocaleDateString()} to {new Date(selectedPayment.payment_period.check_out_date).toLocaleDateString()}
                       </Typography>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              )}
+
+              {(selectedPayment.reservation?.voucher_usages && selectedPayment.reservation.voucher_usages.length > 0) || selectedPayment.reservation?.discount_applied && (
+                <Card variant="outlined">
+                  <CardContent>
+                    <Typography variant="h6" gutterBottom>Informasi Voucher & Diskon</Typography>
+                    <Stack spacing={1}>
+                      {/* Voucher Information */}
+                      {selectedPayment.reservation.voucher_usages && selectedPayment.reservation.voucher_usages.length > 0 && (
+                        <>
+                          {selectedPayment.reservation.voucher_usages.map((usage, index) => (
+                            <Box key={usage.id}>
+                              <Typography><strong>Voucher:</strong> {usage.voucher.name} ({usage.voucher.code})</Typography>
+                              <Typography><strong>Nominal Diskon:</strong> {formatCurrency(usage.discount_amount)}</Typography>
+                              <Typography><strong>Diterapkan Pada:</strong> {new Date(usage.applied_at).toLocaleString()}</Typography>
+                              {index < selectedPayment.reservation!.voucher_usages!.length - 1 && <Divider sx={{ my: 1 }} />}
+                            </Box>
+                          ))}
+                          {selectedPayment.reservation.discount_applied && <Divider sx={{ my: 1 }} />}
+                        </>
+                      )}
+
+                      {/* Discount Information */}
+                      {selectedPayment.reservation.discount_applied && (
+                        <Box>
+                          <Typography><strong>Diskon:</strong> {selectedPayment.reservation.discount_applied.name}</Typography>
+                          <Typography><strong>Tipe Diskon:</strong> {selectedPayment.reservation.discount_applied.discount_type === 'percentage' ? `${selectedPayment.reservation.discount_applied.discount_value}%` : 'Tetap'}</Typography>
+                          <Typography><strong>Nominal Diskon:</strong> {formatCurrency(selectedPayment.reservation.discount_applied.discount_amount)}</Typography>
+                          <Typography><strong>Diterapkan Pada:</strong> {new Date(selectedPayment.reservation.discount_applied.applied_at).toLocaleString()}</Typography>
+                        </Box>
+                      )}
                     </Stack>
                   </CardContent>
                 </Card>

@@ -338,6 +338,15 @@ class EmailService {
    */
   async sendEmail(to, subject, html, retryCount = 0) {
     try {
+      // Check if email notifications are enabled
+      const emailNotificationsEnabled = await this.isEmailNotificationEnabled()
+
+      if (!emailNotificationsEnabled) {
+        console.log('Email notifications are disabled. Skipping email send to:', to)
+        // Return a mock response to indicate email was "sent" but actually skipped
+        return { messageId: 'email-disabled-' + Date.now() }
+      }
+
       // Get from address from database settings or fallback to env
       const fromAddress = smtpSettings
         ? `"${smtpSettings.smtp_from_name}" <${smtpSettings.smtp_from}>`
@@ -365,6 +374,25 @@ class EmailService {
       }
 
       throw error
+    }
+  }
+
+  /**
+   * Check if email notifications are enabled
+   */
+  async isEmailNotificationEnabled() {
+    try {
+      // Try to get SMTP settings from database
+      const smtpSettings = await SmtpSetting.findOne({
+        where: { is_active: true }
+      })
+
+      // Email notifications are enabled if SMTP settings are active
+      return !!smtpSettings?.is_active
+    } catch (error) {
+      console.error('Error checking SMTP settings:', error)
+      // Default to disabled if there's an error checking settings
+      return false
     }
   }
 

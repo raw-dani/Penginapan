@@ -15,6 +15,8 @@ const bankAccountRoutes = require('./routes/bank-accounts')
 const permissionRoutes = require('./routes/permissions')
 const smtpRoutes = require('./routes/smtp')
 const hotelBrandingRoutes = require('./routes/hotel-branding')
+const voucherRoutes = require('./routes/vouchers')
+const discountRoutes = require('./routes/discounts')
 
 // Import cron jobs
 require('./cron/notifications')
@@ -24,6 +26,27 @@ const { connectDB } = require('./config/database')
 const { sequelize, Permission, RolePermission } = require('./models')
 
 const app = express()
+
+// App Mode Detection
+const appConfig = {
+  isDemo: process.env.APP_MODE === 'demo',
+  showWatermark: process.env.DEMO_WATERMARK === 'true',
+  demoLimitEnabled: process.env.DEMO_LIMIT_ENABLED === 'true',
+  maxRecords: parseInt(process.env.MAX_RECORDS_DEMO) || 10,
+  expiryDays: parseInt(process.env.DEMO_EXPIRY_DAYS) || 30,
+  mode: process.env.APP_MODE || 'development'
+};
+
+console.log('🚀 Starting in ' + appConfig.mode.toUpperCase() + ' mode');
+if (appConfig.isDemo) {
+  console.log('🎭 Demo mode active - some features may be limited');
+  console.log(`📊 Max records per request: ${appConfig.maxRecords}`);
+  console.log(`💡 Watermark: ${appConfig.showWatermark ? 'Enabled' : 'Disabled'}`);
+}
+
+// Make app config available globally
+app.locals.appConfig = appConfig;
+global.appConfig = appConfig;
 
 // Connect to database and sync models
 const initializeDatabase = async () => {
@@ -248,6 +271,20 @@ const initializeDatabase = async () => {
         { name: 'user_management.delete', display_name: 'Delete Users', module: 'user_management', action: 'delete', description: 'Remove user accounts' },
         { name: 'user_management.manage', display_name: 'Manage Users', module: 'user_management', action: 'manage', description: 'Full user management' },
 
+        // Vouchers
+        { name: 'vouchers.view', display_name: 'View Vouchers', module: 'vouchers', action: 'view', description: 'View voucher listings and details' },
+        { name: 'vouchers.create', display_name: 'Create Vouchers', module: 'vouchers', action: 'create', description: 'Create new vouchers' },
+        { name: 'vouchers.edit', display_name: 'Edit Vouchers', module: 'vouchers', action: 'edit', description: 'Modify voucher details' },
+        { name: 'vouchers.delete', display_name: 'Delete Vouchers', module: 'vouchers', action: 'delete', description: 'Remove vouchers' },
+        { name: 'vouchers.manage', display_name: 'Manage Vouchers', module: 'vouchers', action: 'manage', description: 'Full voucher management' },
+
+        // Discounts
+        { name: 'discounts.view', display_name: 'View Discounts', module: 'discounts', action: 'view', description: 'View discount listings and details' },
+        { name: 'discounts.create', display_name: 'Create Discounts', module: 'discounts', action: 'create', description: 'Create new discounts' },
+        { name: 'discounts.edit', display_name: 'Edit Discounts', module: 'discounts', action: 'edit', description: 'Modify discount details' },
+        { name: 'discounts.delete', display_name: 'Delete Discounts', module: 'discounts', action: 'delete', description: 'Remove discounts' },
+        { name: 'discounts.manage', display_name: 'Manage Discounts', module: 'discounts', action: 'manage', description: 'Full discount management' },
+
         // Settings
         { name: 'settings.view', display_name: 'View Settings', module: 'settings', action: 'view', description: 'Access to system settings' },
         { name: 'settings.manage', display_name: 'Manage Settings', module: 'settings', action: 'manage', description: 'Modify system settings' },
@@ -287,6 +324,12 @@ const initializeDatabase = async () => {
           .map(perm => ({ role: 'manager', permission_id: perm.id })),
         ...createdPermissions
           .filter(perm => perm.module === 'reports')
+          .map(perm => ({ role: 'manager', permission_id: perm.id })),
+        ...createdPermissions
+          .filter(perm => perm.module === 'vouchers')
+          .map(perm => ({ role: 'manager', permission_id: perm.id })),
+        ...createdPermissions
+          .filter(perm => perm.module === 'discounts')
           .map(perm => ({ role: 'manager', permission_id: perm.id })),
         ...createdPermissions
           .filter(perm => perm.name === 'settings.view')
@@ -376,6 +419,25 @@ const limiter = rateLimit({
 
 app.use('/api/', limiter)
 
+// Demo mode middleware
+app.use((req, res, next) => {
+  // Add demo info to response locals
+  res.locals.demoInfo = {
+    isDemo: appConfig.isDemo,
+    watermark: appConfig.showWatermark ? "DEMO VERSION" : null,
+    maxRecords: appConfig.demoLimitEnabled ? appConfig.maxRecords : null
+  };
+
+  // Add demo headers
+  res.set('X-App-Mode', appConfig.mode);
+  if (appConfig.isDemo) {
+    res.set('X-Demo-Mode', 'true');
+    res.set('X-Demo-Watermark', appConfig.showWatermark ? 'enabled' : 'disabled');
+  }
+
+  next();
+});
+
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true, limit: '10mb' }))
@@ -407,6 +469,8 @@ app.get('/api/health', (req, res) => {
     app.use('/api/permissions', permissionRoutes)
     app.use('/api/smtp', smtpRoutes)
     app.use('/api/hotel-branding', hotelBrandingRoutes)
+    app.use('/api/vouchers', voucherRoutes)
+    app.use('/api/discounts', discountRoutes)
 
     console.log('API routes registered successfully')
 

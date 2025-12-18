@@ -355,7 +355,7 @@ exports.handleCallback = async (req, res) => {
         { where: { id: reservationId } }
       )
 
-      // Send confirmation email
+      // Send confirmation email (email service will check if notifications are enabled)
       try {
         const reservation = await Reservation.findByPk(reservationId, {
           include: [
@@ -400,19 +400,30 @@ exports.getPaymentStatus = async (req, res) => {
     const { id } = req.params
 
     const payment = await Payment.findByPk(id, {
-      include: [{
-        model: Reservation,
-        as: 'reservation',
-        include: [
-          { model: Guest, as: 'guest', attributes: ['id', 'full_name', 'email'] },
-          {
-            model: require('../models').Room,
-            as: 'room',
-            attributes: ['id', 'room_number'],
-            include: [{ model: require('../models').RoomType, as: 'type', attributes: ['name'] }]
-          }
-        ]
-      }]
+        include: [{
+          model: Reservation,
+          as: 'reservation',
+          include: [
+            { model: Guest, as: 'guest', attributes: ['id', 'full_name', 'email'] },
+            {
+              model: require('../models').Room,
+              as: 'room',
+              attributes: ['id', 'room_number'],
+              include: [{ model: require('../models').RoomType, as: 'type', attributes: ['name'] }]
+            },
+            {
+              model: require('../models').VoucherUsage,
+              as: 'voucher_usages',
+              include: [{ model: require('../models').Voucher, as: 'voucher', attributes: ['name', 'code'] }],
+              required: false
+            },
+            {
+              model: require('../models').Discount,
+              as: 'discount_applied',
+              attributes: ['id', 'name', 'discount_type', 'discount_value']
+            }
+          ]
+        }]
     })
 
     if (!payment) {
@@ -624,6 +635,18 @@ exports.getPayments = async (req, res) => {
             as: 'room',
             attributes: ['room_number'],
             include: [{ model: require('../models').RoomType, as: 'type', attributes: ['name'] }]
+          },
+          {
+            model: require('../models').VoucherUsage,
+            as: 'voucher_usages',
+            include: [{ model: require('../models').Voucher, as: 'voucher', attributes: ['name', 'code'] }],
+            required: false
+          },
+          {
+            model: require('../models').Discount,
+            as: 'discount_applied',
+            attributes: ['id', 'name', 'discount_type', 'discount_value'],
+            required: false
           }
         ]
       }, {
@@ -1620,6 +1643,12 @@ exports.printInvoice = async (req, res) => {
             model: require('../models').Room,
             as: 'room',
             include: [{ model: require('../models').RoomType, as: 'type' }]
+          },
+          {
+            model: require('../models').VoucherUsage,
+            as: 'voucher_usages',
+            include: [{ model: require('../models').Voucher, as: 'voucher', attributes: ['name', 'code'] }],
+            required: false
           }
         ]
       }, {
@@ -1697,6 +1726,7 @@ function generateInvoiceHtml(payment, branding = null) {
   const guest = reservation.guest
   const room = reservation.room
   const roomType = room.type
+  const voucherUsages = reservation.voucher_usages || []
 
   // Default branding if none configured
   const hotelName = branding?.hotel_name || 'Hotel Management System'
@@ -2016,10 +2046,49 @@ function generateInvoiceHtml(payment, branding = null) {
             </tbody>
           </table>
 
-          <div class="total-section">
-            <div class="total-label">Total Amount</div>
-            <div class="total-amount">${formatCurrency(payment.amount)}</div>
-          </div>
+          <div class="pricing-breakdown" style="margin-top: 30px; background: #f8f9fa; padding: 20px; border-radius: 8px; border: 1px solid #e9ecef;">
+            <h3 style="margin-top: 0; color: #1a1a1a; font-size: 18px; font-weight: 600; border-bottom: 2px solid #667eea; padding-bottom: 8px;">Payment Summary</h3>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              ${(() => {
+                // Calculate base amount
+                const nights = Math.ceil((new Date(reservation.check_out_date).getTime() - new Date(reservation.check_in_date).getTime()) / (1000 * 60 * 60 * 24));
+                const baseAmount = roomType.base_price * nights;
+
+                // Get discount and voucher amounts
+                const discountAmount = reservation.discount_amount || 0;
+                const voucherAmount = voucherUsages.reduce((sum, usage) => sum + parseFloat(usage.discount_amount || 0), 0);
+                const finalAmount = payment.amount;
+
+                return `
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-weight: 600; color: #1a1a1a;">Original Price:</span>
+                    <span style="font-weight: 500;">${formatCurrency(baseAmount)}</span>
+                  </div>
+
+                  ${discountAmount > 0 ? `
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-weight: 600; color: #dc3545;">${reservation.discount_applied ? reservation.discount_applied.name + ' Discount:' : 'Discount:'}</span>
+                    <span style="font-weight: 500; color: #dc3545;">-${formatCurrency(discountAmount)}</span>
+                  </div>
+                  ` : ''}
+
+                  ${voucherAmount > 0 ? `
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-weight: 600; color: #28a745;">${voucherUsages.length === 1 ? 'Voucher (' + voucherUsages[0].voucher.code + '):' : 'Vouchers:'}</span>
+                    <span style="font-weight: 500; color: #28a745;">-${formatCurrency(voucherAmount)}</span>
+                  </div>
+                  ` : ''}
+
+                  <div style="border-top: 1px solid #dee2e6; margin: 12px 0; padding-top: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                      <span style="font-weight: 700; font-size: 1.1em; color: #1a1a1a;">Total Amount Paid:</span>
+                      <span style="font-weight: 700; font-size: 1.2em; color: #28a745; background: #d4edda; padding: 8px 16px; border-radius: 6px; border: 2px solid #c3e6cb;">${formatCurrency(finalAmount)}</span>
+                    </div>
+                  </div>
+                `;
+              })()}
+            </div>
+          </div>          
         </div>
 
         <!-- Footer -->

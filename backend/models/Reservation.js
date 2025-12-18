@@ -92,6 +92,17 @@ const Reservation = sequelize.define('Reservation', {
     type: DataTypes.DATEONLY,
     allowNull: true,
     comment: 'Original check-out date before any extensions'
+  },
+  discount_applied_id: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    comment: 'ID of the discount applied to this reservation'
+  },
+  discount_amount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    defaultValue: 0,
+    comment: 'Calculated discount amount applied to this reservation'
   }
 }, {
   tableName: 'reservations',

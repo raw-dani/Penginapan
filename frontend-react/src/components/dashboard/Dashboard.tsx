@@ -70,9 +70,12 @@ const Dashboard: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<Dayjs>(dayjs());
   const [bookedRooms, setBookedRooms] = useState<RoomBooking[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [availableRooms, setAvailableRooms] = useState<any[]>([]);
+  const [availableRoomsLoading, setAvailableRoomsLoading] = useState(false);
 
   useEffect(() => {
     fetchDashboardStats();
+    fetchAvailableRoomsToday();
   }, []);
 
   useEffect(() => {
@@ -105,6 +108,22 @@ const Dashboard: React.FC = () => {
       setBookedRooms([]);
     } finally {
       setCalendarLoading(false);
+    }
+  };
+
+  const fetchAvailableRoomsToday = async () => {
+    try {
+      setAvailableRoomsLoading(true);
+      const today = dayjs().format('YYYY-MM-DD');
+      const tomorrow = dayjs().add(1, 'day').format('YYYY-MM-DD');
+
+      const response = await api.get(`/reports/rooms/available?start_date=${today}&end_date=${tomorrow}`);
+      setAvailableRooms(response.data.data || []);
+    } catch (err: any) {
+      console.error('Failed to load available rooms:', err);
+      setAvailableRooms([]);
+    } finally {
+      setAvailableRoomsLoading(false);
     }
   };
 
@@ -209,6 +228,53 @@ const Dashboard: React.FC = () => {
                 </CardContent>
               </Card>
             ))}
+          </Box>
+
+          {/* Available Rooms Today Section */}
+          <Box mt={4}>
+            <Typography variant="h5" gutterBottom>
+              <Room sx={{ mr: 1, verticalAlign: 'middle' }} />
+              Available Rooms Today
+            </Typography>
+            {availableRoomsLoading ? (
+              <Box display="flex" justifyContent="center" p={2}>
+                <CircularProgress size={24} />
+              </Box>
+            ) : availableRooms.length > 0 ? (
+              <Box sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                gap: 2
+              }}>
+                {availableRooms.map((room: any) => (
+                  <Card key={room.id}>
+                    <CardContent>
+                      <Typography variant="h6">
+                        Room {room.room_number}
+                      </Typography>
+                      <Typography color="text.secondary">
+                        Type: {room.room_type?.name || 'N/A'}
+                      </Typography>
+                      <Typography color="text.secondary">
+                        Status: {room.status}
+                      </Typography>
+                      <Box mt={1}>
+                        {room.facilities?.map((facility: any) => (
+                          <Chip
+                            key={facility.id}
+                            label={facility.name}
+                            size="small"
+                            sx={{ mr: 1, mb: 1 }}
+                          />
+                        ))}
+                      </Box>
+                    </CardContent>
+                  </Card>
+                ))}
+              </Box>
+            ) : (
+              <Typography color="text.secondary">No available rooms for today</Typography>
+            )}
           </Box>
 
           {/* Recent Reservations Section */}

@@ -1,4 +1,4 @@
-const { Reservation, Room, Payment, User, Guest, RoomType } = require('../models')
+const { Reservation, Room, Payment, User, Guest, RoomType, Facility } = require('../models')
 const { Op, Sequelize } = require('sequelize')
 
 class AnalyticsService {
@@ -443,6 +443,79 @@ class AnalyticsService {
       }
     } catch (error) {
       console.error('Error getting summary stats:', error)
+      throw error
+    }
+  }
+
+  /**
+   * Get available rooms for a date range
+   */
+  async getAvailableRooms(filters = {}) {
+    try {
+      const { start_date, end_date } = filters
+
+      console.log('Getting available rooms for date range:', start_date, 'to', end_date)
+
+      // Get all rooms
+      const allRooms = await Room.findAll({
+        include: [
+          {
+            model: RoomType,
+            as: 'type',
+            attributes: ['name', 'base_price']
+          },
+          {
+            model: Facility,
+            as: 'facilities',
+            through: { attributes: [] },
+            attributes: ['id', 'name']
+          }
+        ],
+        attributes: ['id', 'room_number', 'floor', 'status']
+      })
+
+      console.log('Total rooms found:', allRooms.length)
+      console.log('Rooms with available status:', allRooms.filter(r => r.status === 'available').length)
+
+      // Get all booked rooms for the date range
+      const bookedRoomIds = await Reservation.findAll({
+        where: {
+          status: { [Op.in]: ['confirmed', 'checked_in'] },
+          check_in_date: { [Op.lt]: end_date },
+          check_out_date: { [Op.gt]: start_date }
+        },
+        attributes: ['room_id'],
+        group: ['room_id'],
+        raw: true
+      })
+
+      console.log('Booked rooms for this date range:', bookedRoomIds.length)
+      console.log('Booked room IDs:', bookedRoomIds.map(b => b.room_id))
+
+      const bookedRoomIdSet = new Set(bookedRoomIds.map(b => b.room_id))
+
+      // Filter available rooms
+      const availableRooms = allRooms.filter(room => {
+        const isAvailable = !bookedRoomIdSet.has(room.id) && room.status === 'available'
+        console.log(`Room ${room.room_number} (ID: ${room.id}, Status: ${room.status}): ${isAvailable ? 'AVAILABLE' : 'NOT AVAILABLE'}`)
+        return isAvailable
+      })
+
+      console.log('Final available rooms count:', availableRooms.length)
+
+      return availableRooms.map(room => ({
+        id: room.id,
+        room_number: room.room_number,
+        floor: room.floor,
+        status: room.status,
+        room_type: {
+          name: room.type?.name || 'N/A',
+          base_price: room.type?.base_price || 0
+        },
+        facilities: room.facilities || []
+      }))
+    } catch (error) {
+      console.error('Error getting available rooms:', error)
       throw error
     }
   }

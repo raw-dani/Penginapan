@@ -335,3 +335,74 @@ exports.exportGuestReport = async (req, res) => {
     })
   }
 }
+
+// Get available rooms for a date range
+exports.getAvailableRooms = async (req, res) => {
+  try {
+    const { start_date, end_date } = req.query
+
+    // Validate required parameters
+    if (!start_date || !end_date) {
+      return res.status(400).json({
+        success: false,
+        message: 'start_date and end_date are required'
+      })
+    }
+
+    const filters = {
+      start_date,
+      end_date
+    }
+
+    const availableRooms = await analyticsService.getAvailableRooms(filters)
+
+    res.json({
+      success: true,
+      data: availableRooms,
+      filters
+    })
+  } catch (error) {
+    console.error('Available rooms error:', error)
+    res.status(500).json({
+      success: false,
+      message: 'Failed to get available rooms',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    })
+  }
+}
+
+// Get application information and mode
+exports.getAppInfo = async (req, res) => {
+  try {
+    const appInfo = {
+      mode: process.env.APP_MODE || 'development',
+      version: '1.0.0',
+      isDemo: process.env.APP_MODE === 'demo',
+      demoFeatures: {
+        maxRecords: process.env.MAX_RECORDS_DEMO ? parseInt(process.env.MAX_RECORDS_DEMO) : 10,
+        showWatermark: process.env.DEMO_WATERMARK === 'true',
+        expiryDays: process.env.DEMO_EXPIRY_DAYS ? parseInt(process.env.DEMO_EXPIRY_DAYS) : 30,
+        limitEnabled: process.env.DEMO_LIMIT_ENABLED === 'true'
+      },
+      environment: process.env.NODE_ENV,
+      timestamp: new Date().toISOString()
+    };
+
+    // Add demo watermark to response if in demo mode
+    if (appInfo.isDemo && appInfo.demoFeatures.showWatermark) {
+      appInfo.demoWatermark = "DEMO VERSION - Limited Features";
+    }
+
+    res.json({
+      success: true,
+      data: appInfo
+    });
+  } catch (error) {
+    console.error('Error getting app info:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to get app information',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+}

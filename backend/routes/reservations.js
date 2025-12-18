@@ -44,4 +44,10 @@ router.get('/guests',
   reservationController.getGuests
 )
 
+// Calculate reservation cost
+router.post('/calculate-cost', reservationController.calculateCost)
+
+// Validate voucher code
+router.post('/validate-voucher', reservationController.validateVoucher)
+
 module.exports = router

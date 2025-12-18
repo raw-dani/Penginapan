@@ -27,6 +27,12 @@ router.get('/rooms/performance', authorize('admin', 'manager'), reportController
 // Room availability for calendar - admin, manager, staff
 router.get('/rooms/availability', authorize('admin', 'manager', 'staff'), reportController.getRoomAvailability)
 
+// Get available rooms - admin, manager, staff
+router.get('/rooms/available', authorize('admin', 'manager', 'staff'), reportController.getAvailableRooms)
+
+// Get application information - accessible to all authenticated users
+router.get('/app-info', reportController.getAppInfo)
+
 // Export endpoints - admin only
 router.get('/revenue/export', authorize('admin'), reportController.exportRevenueReport)
 router.get('/occupancy/export', authorize('admin'), reportController.exportOccupancyReport)

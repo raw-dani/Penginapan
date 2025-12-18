@@ -1,0 +1,21 @@
+# Locked/Protected files - do not modify without explicit permission
+frontend-react/src/components/common/AppFooter.tsx -diff -merge
+
+# Binary files
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.svg binary
+
+# Text files with specific encodings
+*.md text
+*.txt text
+*.json text
+*.js text
+*.ts text
+*.tsx text
+*.css text
+*.html text

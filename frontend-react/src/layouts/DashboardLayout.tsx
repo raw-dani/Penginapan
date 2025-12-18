@@ -39,6 +39,7 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../stores/authContext';
 import api from '../services/api';
+import AppFooter from '../components/common/AppFooter';
 
 const drawerWidth = 240;
 
@@ -82,6 +83,8 @@ const DashboardLayout: React.FC = () => {
 
   const settingsMenuItems = [
     { text: 'Bank Accounts', icon: <AccountBalance />, path: '/bank-accounts', permission: 'bank_accounts.view' },
+    { text: 'Voucher Management', icon: <Payment />, path: '/voucher-management', permission: 'vouchers.view' },
+    { text: 'Discount Management', icon: <Payment />, path: '/discount-management', permission: 'discounts.view' },
     { text: 'Hotel Branding', icon: <BrandingWatermark />, path: '/hotel-branding', permission: 'system.admin' },
     { text: 'SMTP Settings', icon: <AdminPanelSettings />, path: '/smtp-settings', permission: 'system.admin' },
     { text: 'User Management', icon: <AdminPanelSettings />, path: '/user-management', permission: 'user_management.view' },
@@ -312,10 +315,16 @@ const DashboardLayout: React.FC = () => {
           flexGrow: 1,
           p: 3,
           width: { sm: `calc(100% - ${drawerWidth}px)` },
+          display: 'flex',
+          flexDirection: 'column',
+          minHeight: '100vh'
         }}
       >
         <Toolbar />
-        <Outlet />
+        <Box sx={{ flexGrow: 1 }}>
+          <Outlet />
+        </Box>
+        <AppFooter />
       </Box>
     </Box>
   );

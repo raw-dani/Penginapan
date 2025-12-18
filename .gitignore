@@ -91,3 +91,6 @@ backend/uploads/
 # Build outputs
 dist/
 build/
+
+# Locked/Protected files (do not modify without permission)
+frontend-react/src/components/common/AppFooter.tsx

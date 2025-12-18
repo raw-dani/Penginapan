@@ -1,0 +1,16 @@
+{
+  "name": "penginapan",
+  "version": "1.0.0",
+  "main": "test-facility-create.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/server-sequential-thinking": "^2025.11.25",
+    "@upstash/context7-mcp": "^1.0.31"
+  },
+  "description": ""
+}

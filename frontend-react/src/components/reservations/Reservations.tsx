@@ -30,6 +30,7 @@ import {
   Collapse,
   FormControlLabel,
   Checkbox,
+  Divider,
 } from '@mui/material';
 import {
   Add,
@@ -55,6 +56,7 @@ interface Reservation {
   number_of_guests: number;
   status: 'pending' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'cancelled_pending_refund';
   total_amount: number;
+  discount_amount?: number;
   special_requests?: string;
   guest: {
     id: number;
@@ -79,6 +81,25 @@ interface Reservation {
     payment_method?: string;
     payment_date?: string;
   }>;
+  voucher_usages?: Array<{
+    id: number;
+    discount_amount: number;
+    voucher: {
+      id: number;
+      code: string;
+      name: string;
+      discount_type: 'percentage' | 'fixed';
+      discount_value: number;
+    };
+  }>;
+  discount_applied?: {
+    id: number;
+    name: string;
+    discount_type: 'percentage' | 'fixed';
+    discount_value: number;
+    discount_amount: number;
+    applied_at: string;
+  };
 }
 
 interface Room {
@@ -145,6 +166,7 @@ const Reservations: React.FC = () => {
     number_of_guests: 1,
     special_requests: '',
     guest_id: '',
+    voucher_code: '',
   });
 
   // Extend stay form data
@@ -168,11 +190,25 @@ const Reservations: React.FC = () => {
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [errorDialogOpen, setErrorDialogOpen] = useState(false);
 
+  // Cost calculation states
+  const [costCalculation, setCostCalculation] = useState<any>(null);
+  const [voucherValidation, setVoucherValidation] = useState<any>(null);
+  const [isCalculatingCost, setIsCalculatingCost] = useState(false);
+
   useEffect(() => {
     fetchReservations();
     fetchRooms();
     fetchGuests();
   }, []);
+
+  // Auto-calculate cost when relevant form fields change
+  useEffect(() => {
+    if (formData.room_id && formData.check_in_date && formData.check_out_date) {
+      calculateCost();
+    } else {
+      setCostCalculation(null);
+    }
+  }, [formData.room_id, formData.check_in_date, formData.check_out_date, formData.number_of_guests, formData.voucher_code]);
 
   const fetchReservations = async () => {
     try {
@@ -247,6 +283,7 @@ const Reservations: React.FC = () => {
         check_out_date: formData.check_out_date,
         number_of_guests: formData.number_of_guests,
         special_requests: formData.special_requests,
+        voucher_code: formData.voucher_code || undefined,
       };
 
       // For staff, include guest_id; for guests, it will be their own ID
@@ -532,6 +569,7 @@ const Reservations: React.FC = () => {
       number_of_guests: 1,
       special_requests: '',
       guest_id: '',
+      voucher_code: '',
     });
     setAvailableRooms([]);
   };
@@ -573,6 +611,55 @@ const Reservations: React.FC = () => {
 
   const canExtendStay = (reservation: Reservation) => {
     return ['confirmed', 'checked_in'].includes(reservation.status);
+  };
+
+  // Calculate reservation cost
+  const calculateCost = async () => {
+    if (!formData.room_id || !formData.check_in_date || !formData.check_out_date) {
+      return;
+    }
+
+    setIsCalculatingCost(true);
+    try {
+      const response = await api.post('/reservations/calculate-cost', {
+        room_id: formData.room_id,
+        check_in_date: formData.check_in_date,
+        check_out_date: formData.check_out_date,
+        number_of_guests: formData.number_of_guests,
+        voucher_code: formData.voucher_code || undefined,
+        guest_id: user?.role !== 'guest' ? formData.guest_id : undefined
+      });
+
+      setCostCalculation(response.data.data);
+    } catch (error) {
+      console.error('Failed to calculate cost:', error);
+      setCostCalculation(null);
+    } finally {
+      setIsCalculatingCost(false);
+    }
+  };
+
+  // Validate voucher code
+  const validateVoucher = async (voucherCode: string) => {
+    if (!voucherCode || !formData.room_id || !formData.check_in_date || !formData.check_out_date) {
+      setVoucherValidation(null);
+      return;
+    }
+
+    try {
+      const response = await api.post('/reservations/validate-voucher', {
+        voucher_code: voucherCode,
+        room_id: formData.room_id,
+        check_in_date: formData.check_in_date,
+        check_out_date: formData.check_out_date,
+        guest_id: user?.role !== 'guest' ? formData.guest_id : undefined
+      });
+
+      setVoucherValidation(response.data.data);
+    } catch (error) {
+      console.error('Failed to validate voucher:', error);
+      setVoucherValidation(null);
+    }
   };
 
   const renderReservationTable = () => (
@@ -746,6 +833,11 @@ const Reservations: React.FC = () => {
                                 <strong>Payment Status:</strong> {reservation.payments?.length > 0 ?
                                   reservation.payments[0].payment_status : 'No payment'}
                               </Typography>
+                              {reservation.voucher_usages && reservation.voucher_usages.length > 0 && (
+                                <Typography variant="body2" color="text.secondary">
+                                  <strong>Applied Voucher:</strong> {reservation.voucher_usages[0].voucher.code} ({reservation.voucher_usages[0].voucher.name})
+                                </Typography>
+                              )}
                             </Stack>
                           </CardContent>
                         </Card>
@@ -888,6 +980,43 @@ const Reservations: React.FC = () => {
                 inputProps={{ min: 1, max: 10 }}
               />
               <TextField
+                label="Voucher Code (Optional)"
+                fullWidth
+                value={formData.voucher_code}
+                onChange={(e) => {
+                  const voucherCode = e.target.value.toUpperCase();
+                  setFormData({ ...formData, voucher_code: voucherCode });
+                  // Clear voucher validation when code changes
+                  setVoucherValidation(null);
+                  // Recalculate cost when voucher changes
+                  if (voucherCode) {
+                    validateVoucher(voucherCode);
+                  }
+                  // Recalculate cost after voucher change
+                  setTimeout(() => calculateCost(), 100);
+                }}
+                onBlur={(e) => {
+                  // Validate voucher when field loses focus
+                  const voucherCode = e.target.value.toUpperCase();
+                  if (voucherCode) {
+                    validateVoucher(voucherCode);
+                  }
+                }}
+                helperText={voucherValidation ? (
+                  voucherValidation.is_valid ? (
+                    <span style={{ color: '#2e7d32' }}>
+                      ✅ Valid voucher: {voucherValidation.voucher.name} - Save {formatCurrency(voucherValidation.voucher.discount_amount)}
+                    </span>
+                  ) : (
+                    <span style={{ color: '#d32f2f' }}>
+                      ❌ {voucherValidation.message}
+                    </span>
+                  )
+                ) : "Enter voucher code to apply discount"}
+                placeholder="e.g., WELCOME10"
+                error={voucherValidation && !voucherValidation.is_valid}
+              />
+              <TextField
                 label="Special Requests"
                 multiline
                 rows={3}
@@ -895,6 +1024,76 @@ const Reservations: React.FC = () => {
                 value={formData.special_requests}
                 onChange={(e) => setFormData({ ...formData, special_requests: e.target.value })}
               />
+
+              {/* Cost Calculation Display */}
+              {formData.room_id && formData.check_in_date && formData.check_out_date && (
+                <Box sx={{ mt: 3, p: 2, bgcolor: 'grey.50', borderRadius: 1, border: '1px solid', borderColor: 'grey.200' }}>
+                  <Typography variant="h6" gutterBottom color="primary">
+                    Cost Breakdown
+                  </Typography>
+
+                  {isCalculatingCost ? (
+                    <Box display="flex" justifyContent="center" py={2}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  ) : costCalculation ? (
+                    <Stack spacing={1}>
+                      <Box display="flex" justifyContent="space-between">
+                        <Typography variant="body2">Room Rate:</Typography>
+                        <Typography variant="body2">{formatCurrency(costCalculation.pricing.base_price)} × {costCalculation.pricing.nights} nights</Typography>
+                      </Box>
+
+                      <Box display="flex" justifyContent="space-between">
+                        <Typography variant="body2">Base Amount:</Typography>
+                        <Typography variant="body2">{formatCurrency(costCalculation.pricing.base_amount)}</Typography>
+                      </Box>
+
+                      {costCalculation.applied_discount && (
+                        <Box display="flex" justifyContent="space-between">
+                          <Typography variant="body2" color="success.main">
+                            {costCalculation.applied_discount.name} Discount ({costCalculation.applied_discount.discount_type === 'percentage' ? `${costCalculation.applied_discount.discount_value}%` : formatCurrency(costCalculation.applied_discount.discount_value)}):
+                          </Typography>
+                          <Typography variant="body2" color="success.main">
+                            -{formatCurrency(costCalculation.pricing.discount_amount)}
+                          </Typography>
+                        </Box>
+                      )}
+
+                      {costCalculation.applied_voucher && (
+                        <Box display="flex" justifyContent="space-between">
+                          <Typography variant="body2" color="success.main">
+                            Voucher: {costCalculation.applied_voucher.code} ({costCalculation.applied_voucher.name}):
+                          </Typography>
+                          <Typography variant="body2" color="success.main">
+                            -{formatCurrency(costCalculation.pricing.voucher_discount)}
+                          </Typography>
+                        </Box>
+                      )}
+
+                      {costCalculation.applied_voucher && costCalculation.applied_voucher.discount_type === 'percentage' && (
+                        <Typography variant="caption" color="text.secondary" sx={{ fontStyle: 'italic', ml: 2 }}>
+                          ({costCalculation.applied_voucher.discount_value}% of base amount after discount)
+                        </Typography>
+                      )}
+
+                      <Divider sx={{ my: 1 }} />
+
+                      <Box display="flex" justifyContent="space-between" alignItems="center">
+                        <Typography variant="h6" color="primary">
+                          Total Amount:
+                        </Typography>
+                        <Typography variant="h6" color="primary" fontWeight="bold">
+                          {formatCurrency(costCalculation.pricing.total_amount)}
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      Unable to calculate cost. Please check your inputs.
+                    </Typography>
+                  )}
+                </Box>
+              )}
             </Box>
           </DialogContent>
           <DialogActions>
@@ -959,6 +1158,12 @@ const Reservations: React.FC = () => {
                     <Typography><strong>Check-out:</strong> {new Date(selectedReservation.check_out_date).toLocaleDateString()}</Typography>
                     <Typography><strong>Number of Guests:</strong> {selectedReservation.number_of_guests}</Typography>
                     <Typography><strong>Total Amount:</strong> {formatCurrency(selectedReservation.total_amount)}</Typography>
+                    {selectedReservation.voucher_usages && selectedReservation.voucher_usages.length > 0 && (
+                      <Typography><strong>Applied Voucher:</strong> {selectedReservation.voucher_usages[0].voucher.code} - {selectedReservation.voucher_usages[0].voucher.name} ({formatCurrency(selectedReservation.voucher_usages[0].discount_amount)})</Typography>
+                    )}
+                    {selectedReservation.discount_applied && (
+                      <Typography><strong>Applied Discount:</strong> {selectedReservation.discount_applied.name} ({selectedReservation.discount_applied.discount_type === 'percentage' ? `${selectedReservation.discount_applied.discount_value}%` : formatCurrency(selectedReservation.discount_applied.discount_value)})</Typography>
+                    )}
                     {selectedReservation.special_requests && (
                       <Typography><strong>Special Requests:</strong> {selectedReservation.special_requests}</Typography>
                     )}
@@ -1111,14 +1316,14 @@ const Reservations: React.FC = () => {
                   >
                     📱 QRIS
                   </Button>
-                  <Button
+                  {/* <Button
                     variant="outlined"
                     onClick={() => handlePaymentMethodClick('duitku')}
                     startIcon={<Payment />}
                     sx={{ justifyContent: 'flex-start' }}
                   >
                     🌐 Duitku Online Payment
-                  </Button>
+                  </Button> */}
                 </Box>
               </>
             )}
@@ -1148,13 +1353,80 @@ const Reservations: React.FC = () => {
                 <Typography variant="body2" color="text.secondary">
                   Reservation: {selectedReservation.reservation_code}
                 </Typography>
-                {extensionPayment ? (
+
+                {/* Detailed Pricing Breakdown */}
+                {selectedReservation && !extensionPayment && (
+                  <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.50', borderRadius: 1, border: '1px solid', borderColor: 'grey.200' }}>
+                    <Typography variant="subtitle2" gutterBottom color="primary" fontWeight="bold">
+                      💰 Payment Summary
+                    </Typography>
+                    <Stack spacing={0.5}>
+                      {/* Calculate base amount and discounts */}
+                      {(() => {
+                        const baseAmount = selectedReservation.room.type.base_price *
+                          Math.ceil((new Date(selectedReservation.check_out_date).getTime() -
+                            new Date(selectedReservation.check_in_date).getTime()) / (1000 * 60 * 60 * 24));
+
+                        const discountAmount = selectedReservation.discount_amount || 0;
+                        const voucherAmount = selectedReservation.voucher_usages?.[0]?.discount_amount || 0;
+                        const finalAmount = selectedReservation.total_amount;
+
+                        return (
+                          <>
+                            <Box display="flex" justifyContent="space-between">
+                              <Typography variant="body2">Original Price:</Typography>
+                              <Typography variant="body2">{formatCurrency(baseAmount)}</Typography>
+                            </Box>
+
+                            {discountAmount > 0 && (
+                              <Box display="flex" justifyContent="space-between">
+                                <Typography variant="body2" color="success.main">
+                                  {selectedReservation.discount_applied?.name} Discount:
+                                </Typography>
+                                <Typography variant="body2" color="success.main">
+                                  -{formatCurrency(discountAmount)}
+                                </Typography>
+                              </Box>
+                            )}
+
+                            {voucherAmount > 0 && (
+                              <Box display="flex" justifyContent="space-between">
+                                <Typography variant="body2" color="success.main">
+                                  Voucher ({selectedReservation.voucher_usages?.[0]?.voucher.code}):
+                                </Typography>
+                                <Typography variant="body2" color="success.main">
+                                  -{formatCurrency(voucherAmount)}
+                                </Typography>
+                              </Box>
+                            )}
+
+                            <Divider sx={{ my: 0.5 }} />
+
+                            <Box display="flex" justifyContent="space-between" alignItems="center">
+                              <Typography variant="h6" color="primary" fontWeight="bold">
+                                Total Amount to Pay:
+                              </Typography>
+                              <Typography variant="h6" color="primary" fontWeight="bold" sx={{
+                                bgcolor: 'primary.main',
+                                color: 'white',
+                                px: 2,
+                                py: 0.5,
+                                borderRadius: 1,
+                                fontSize: '1.1rem'
+                              }}>
+                                {formatCurrency(finalAmount)}
+                              </Typography>
+                            </Box>
+                          </>
+                        );
+                      })()}
+                    </Stack>
+                  </Box>
+                )}
+
+                {extensionPayment && (
                   <Typography variant="body2" color="text.secondary">
                     Extension Amount: {formatCurrency(extensionPayment.amount)}
-                  </Typography>
-                ) : (
-                  <Typography variant="body2" color="text.secondary">
-                    Total Amount: {formatCurrency(selectedReservation.total_amount)}
                   </Typography>
                 )}
                 <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', mt: 1 }}>

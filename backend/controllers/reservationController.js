@@ -1,4 +1,4 @@
-const { Reservation, Room, Guest, Payment } = require('../models')
+const { Reservation, Room, Guest, Payment, Voucher, VoucherUsage, Discount } = require('../models')
 const { Op } = require('sequelize')
 
 // Get all reservations with filtering and pagination
@@ -71,6 +71,20 @@ exports.getReservations = async (req, res) => {
           model: Payment,
           as: 'payments',
           attributes: ['id', 'amount', 'payment_status', 'payment_date']
+        },
+        {
+          model: VoucherUsage,
+          as: 'voucher_usages',
+          include: [{
+            model: Voucher,
+            as: 'voucher',
+            attributes: ['id', 'code', 'name', 'discount_type', 'discount_value']
+          }]
+        },
+        {
+          model: Discount,
+          as: 'discount_applied',
+          attributes: ['id', 'name', 'discount_type', 'discount_value']
         }
       ],
       limit: parseInt(limit),
@@ -166,7 +180,8 @@ exports.createReservation = async (req, res) => {
       check_out_date,
       number_of_guests,
       special_requests,
-      guest_id
+      guest_id,
+      voucher_code
     } = req.body
 
     // For guests, use their own userId; for staff, use provided guest_id
@@ -250,9 +265,70 @@ exports.createReservation = async (req, res) => {
       })
     }
 
-    // Calculate total amount (basic calculation - will be enhanced with pricing rules)
+    // Calculate total amount with discounts and vouchers
     const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24))
-    const totalAmount = room.type.base_price * nights
+    let baseAmount = room.type.base_price * nights
+    let discountAmount = 0
+    let voucherDiscount = 0
+    let appliedVoucher = null
+
+    // Apply automatic discounts first
+    const applicableDiscounts = await Discount.findAll({
+      where: {
+        is_active: true,
+        start_date: { [Op.lte]: new Date() },
+        end_date: { [Op.gte]: new Date() }
+      }
+    })
+
+    // Find the best applicable discount
+    let bestDiscount = null
+    let maxDiscountAmount = 0
+
+    for (const discount of applicableDiscounts) {
+      if (discount.isApplicable(room_id, room.type.id, nights)) {
+        const discountValue = discount.calculateDiscount(baseAmount)
+        if (discountValue > maxDiscountAmount) {
+          maxDiscountAmount = discountValue
+          bestDiscount = discount
+        }
+      }
+    }
+
+    if (bestDiscount) {
+      discountAmount = maxDiscountAmount
+    }
+
+    // Apply voucher if provided
+    if (voucher_code) {
+      const voucher = await Voucher.findOne({
+        where: { code: voucher_code.toUpperCase() }
+      })
+
+      if (voucher) {
+        // Check if voucher has already been used by this guest
+        const existingUsage = await VoucherUsage.findOne({
+          where: {
+            voucher_id: voucher.id,
+            reservation_id: {
+              [Op.in]: await Reservation.findAll({
+                where: { guest_id: finalGuestId },
+                attributes: ['id']
+              }).then(reservations => reservations.map(r => r.id))
+            }
+          }
+        })
+
+        if (!existingUsage) {
+          voucherDiscount = voucher.calculateDiscount(baseAmount - discountAmount)
+          if (voucherDiscount > 0) {
+            appliedVoucher = voucher
+          }
+        }
+      }
+    }
+
+    const totalAmount = baseAmount - discountAmount - voucherDiscount
 
     // Generate reservation code
     const reservationCode = `RSV-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
@@ -268,8 +344,22 @@ exports.createReservation = async (req, res) => {
       number_of_guests,
       total_amount: totalAmount,
       special_requests,
-      status: 'pending'
+      status: 'pending',
+      discount_applied_id: bestDiscount ? bestDiscount.id : null,
+      discount_amount: discountAmount // Store the calculated discount amount
     })
+
+    // Record voucher usage if voucher was applied
+    if (appliedVoucher && voucherDiscount > 0) {
+      await VoucherUsage.create({
+        voucher_id: appliedVoucher.id,
+        reservation_id: reservation.id,
+        discount_amount: voucherDiscount
+      })
+
+      // Increment voucher usage count
+      await appliedVoucher.increment('used_count')
+    }
 
 
     // Get complete reservation data
@@ -299,7 +389,25 @@ exports.createReservation = async (req, res) => {
       data: {
         reservation: completeReservation,
         payment_required: true,
-        total_amount: totalAmount
+        pricing: {
+          base_amount: baseAmount,
+          discount_amount: discountAmount,
+          voucher_discount: voucherDiscount,
+          total_amount: totalAmount,
+          applied_discount: bestDiscount ? {
+            id: bestDiscount.id,
+            name: bestDiscount.name,
+            discount_type: bestDiscount.discount_type,
+            discount_value: bestDiscount.discount_value
+          } : null,
+          applied_voucher: appliedVoucher ? {
+            id: appliedVoucher.id,
+            code: appliedVoucher.code,
+            name: appliedVoucher.name,
+            discount_type: appliedVoucher.discount_type,
+            discount_value: appliedVoucher.discount_value
+          } : null
+        }
       }
     })
   } catch (error) {
@@ -735,6 +843,263 @@ exports.extendStay = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to extend stay'
+    })
+  }
+}
+
+// Calculate reservation cost (for frontend display)
+exports.calculateCost = async (req, res) => {
+  try {
+    const {
+      room_id,
+      check_in_date,
+      check_out_date,
+      number_of_guests,
+      voucher_code,
+      guest_id
+    } = req.body
+
+    // Validate required fields
+    if (!room_id || !check_in_date || !check_out_date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Room ID, check-in date, and check-out date are required'
+      })
+    }
+
+    // Get room and room type details
+    const room = await Room.findByPk(room_id, {
+      include: [{
+        model: require('../models').RoomType,
+        as: 'type'
+      }]
+    })
+
+    if (!room) {
+      return res.status(404).json({
+        success: false,
+        message: 'Room not found'
+      })
+    }
+
+    // Validate guest count
+    if (number_of_guests > room.type.max_occupancy) {
+      return res.status(400).json({
+        success: false,
+        message: `Maximum ${room.type.max_occupancy} guests allowed for this room type`
+      })
+    }
+
+    // Calculate basic pricing
+    const checkIn = new Date(check_in_date)
+    const checkOut = new Date(check_out_date)
+    const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24))
+    const baseAmount = room.type.base_price * nights
+
+    let discountAmount = 0
+    let voucherDiscount = 0
+    let appliedDiscount = null
+    let appliedVoucher = null
+
+    // Apply automatic discounts first
+    const applicableDiscounts = await Discount.findAll({
+      where: {
+        is_active: true,
+        start_date: { [Op.lte]: new Date() },
+        end_date: { [Op.gte]: new Date() }
+      }
+    })
+
+    // Find the best applicable discount
+    let bestDiscount = null
+    let maxDiscountAmount = 0
+
+    for (const discount of applicableDiscounts) {
+      if (discount.isApplicable(room_id, room.type.id, nights)) {
+        const discountValue = discount.calculateDiscount(baseAmount)
+        if (discountValue > maxDiscountAmount) {
+          maxDiscountAmount = discountValue
+          bestDiscount = discount
+        }
+      }
+    }
+
+    if (bestDiscount) {
+      discountAmount = maxDiscountAmount
+      appliedDiscount = {
+        id: bestDiscount.id,
+        name: bestDiscount.name,
+        discount_type: bestDiscount.discount_type,
+        discount_value: bestDiscount.discount_value
+      }
+    }
+
+    // Apply voucher if provided
+    if (voucher_code) {
+      const voucher = await Voucher.findOne({
+        where: { code: voucher_code.toUpperCase() }
+      })
+
+      if (voucher) {
+        // Check if voucher has already been used by this guest (if guest_id provided)
+        let alreadyUsed = false
+        if (guest_id) {
+          const existingUsage = await VoucherUsage.findOne({
+            where: {
+              voucher_id: voucher.id,
+              reservation_id: {
+                [Op.in]: await Reservation.findAll({
+                  where: { guest_id: guest_id },
+                  attributes: ['id']
+                }).then(reservations => reservations.map(r => r.id))
+              }
+            }
+          })
+          alreadyUsed = !!existingUsage
+        }
+
+        if (!alreadyUsed) {
+          voucherDiscount = voucher.calculateDiscount(baseAmount - discountAmount)
+          if (voucherDiscount > 0) {
+            appliedVoucher = {
+              id: voucher.id,
+              code: voucher.code,
+              name: voucher.name,
+              discount_type: voucher.discount_type,
+              discount_value: voucher.discount_value
+            }
+          }
+        }
+      }
+    }
+
+    const totalAmount = Math.max(0, baseAmount - discountAmount - voucherDiscount)
+
+    res.json({
+      success: true,
+      data: {
+        pricing: {
+          nights: nights,
+          base_price: room.type.base_price,
+          base_amount: baseAmount,
+          discount_amount: discountAmount,
+          voucher_discount: voucherDiscount,
+          total_amount: totalAmount
+        },
+        applied_discount: appliedDiscount,
+        applied_voucher: appliedVoucher,
+        room_info: {
+          id: room.id,
+          room_number: room.room_number,
+          type_name: room.type.name,
+          max_occupancy: room.type.max_occupancy
+        }
+      }
+    })
+  } catch (error) {
+    console.error('Calculate cost error:', error)
+    res.status(500).json({
+      success: false,
+      message: 'Failed to calculate cost'
+    })
+  }
+}
+
+// Validate voucher code
+exports.validateVoucher = async (req, res) => {
+  try {
+    const { voucher_code, room_id, check_in_date, check_out_date, guest_id } = req.body
+
+    if (!voucher_code) {
+      return res.status(400).json({
+        success: false,
+        message: 'Voucher code is required'
+      })
+    }
+
+    const voucher = await Voucher.findOne({
+      where: { code: voucher_code.toUpperCase() }
+    })
+
+    if (!voucher) {
+      return res.status(404).json({
+        success: false,
+        message: 'Voucher code not found'
+      })
+    }
+
+    // Check if voucher is active
+    if (!voucher.is_active) {
+      return res.status(400).json({
+        success: false,
+        message: 'Voucher is not active'
+      })
+    }
+
+    // Check expiration
+    const now = new Date()
+    if (voucher.expires_at && voucher.expires_at < now) {
+      return res.status(400).json({
+        success: false,
+        message: 'Voucher has expired'
+      })
+    }
+
+    // Calculate potential discount if room info is provided
+    let discountAmount = 0
+    if (room_id && check_in_date && check_out_date) {
+      const room = await Room.findByPk(room_id, {
+        include: [{ model: require('../models').RoomType, as: 'type' }]
+      })
+
+      if (room) {
+        const checkIn = new Date(check_in_date)
+        const checkOut = new Date(check_out_date)
+        const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24))
+        const baseAmount = room.type.base_price * nights
+
+        discountAmount = voucher.calculateDiscount(baseAmount)
+      }
+    }
+
+    // Check if voucher has already been used by this guest (if guest_id provided)
+    let alreadyUsed = false
+    if (guest_id) {
+      const existingUsage = await VoucherUsage.findOne({
+        where: {
+          voucher_id: voucher.id,
+          reservation_id: {
+            [Op.in]: await Reservation.findAll({
+              where: { guest_id: guest_id },
+              attributes: ['id']
+            }).then(reservations => reservations.map(r => r.id))
+          }
+        }
+      })
+      alreadyUsed = !!existingUsage
+    }
+
+    res.json({
+      success: true,
+      data: {
+        voucher: {
+          id: voucher.id,
+          code: voucher.code,
+          name: voucher.name,
+          discount_type: voucher.discount_type,
+          discount_value: voucher.discount_value,
+          discount_amount: discountAmount
+        },
+        is_valid: !alreadyUsed,
+        already_used: alreadyUsed,
+        message: alreadyUsed ? 'Voucher has already been used by this guest' : 'Voucher is valid'
+      }
+    })
+  } catch (error) {
+    console.error('Validate voucher error:', error)
+    res.status(500).json({
+      success: false,
+      message: 'Failed to validate voucher'
     })
   }
 }

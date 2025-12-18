@@ -14,6 +14,9 @@ const Permission = require('./Permission')
 const RolePermission = require('./RolePermission')
 const SmtpSetting = require('./SmtpSetting')
 const HotelBranding = require('./HotelBranding')
+const Voucher = require('./Voucher')
+const Discount = require('./Discount')
+const VoucherUsage = require('./VoucherUsage')
 
 // Define associations
 
@@ -93,6 +96,55 @@ RolePermission.belongsTo(Permission, {
   as: 'permission'
 })
 
+// Voucher associations
+User.hasMany(Voucher, {
+  foreignKey: 'created_by',
+  as: 'created_vouchers'
+})
+
+Voucher.belongsTo(User, {
+  foreignKey: 'created_by',
+  as: 'creator'
+})
+
+Voucher.hasMany(VoucherUsage, {
+  foreignKey: 'voucher_id',
+  as: 'usages'
+})
+
+VoucherUsage.belongsTo(Voucher, {
+  foreignKey: 'voucher_id',
+  as: 'voucher'
+})
+
+// Voucher usage with reservations
+Reservation.hasMany(VoucherUsage, {
+  foreignKey: 'reservation_id',
+  as: 'voucher_usages'
+})
+
+VoucherUsage.belongsTo(Reservation, {
+  foreignKey: 'reservation_id',
+  as: 'reservation'
+})
+
+// Discount applied to reservations (no foreign key constraint to avoid circular dependency)
+Reservation.belongsTo(Discount, {
+  foreignKey: 'discount_applied_id',
+  as: 'discount_applied'
+})
+
+// Discount associations
+User.hasMany(Discount, {
+  foreignKey: 'created_by',
+  as: 'created_discounts'
+})
+
+Discount.belongsTo(User, {
+  foreignKey: 'created_by',
+  as: 'creator'
+})
+
 // Export models
 module.exports = {
   sequelize,
@@ -108,5 +160,8 @@ module.exports = {
   Permission,
   RolePermission,
   SmtpSetting,
-  HotelBranding
+  HotelBranding,
+  Voucher,
+  Discount,
+  VoucherUsage
 }

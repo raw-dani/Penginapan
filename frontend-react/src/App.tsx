@@ -16,9 +16,12 @@ import BankAccounts from './components/settings/BankAccounts';
 import UserManagement from './components/settings/UserManagement';
 import PermissionManagement from './components/settings/PermissionManagement';
 import HotelBranding from './components/settings/HotelBranding';
+import VoucherManagement from './components/settings/VoucherManagement';
+import DiscountManagement from './components/settings/DiscountManagement';
 import SmtpSettings from './components/settings/SmtpSettings';
 import NotFound from './components/NotFound';
 import api from './services/api';
+import DemoWatermark from './components/common/DemoWatermark';
 
 const theme = createTheme({
   palette: {
@@ -32,6 +35,14 @@ const theme = createTheme({
 });
 
 function App() {
+  // App configuration from environment variables
+  const appConfig = {
+    isDemo: process.env.VITE_APP_MODE === 'demo',
+    showWatermark: process.env.VITE_DEMO_WATERMARK === 'true',
+    maxRecords: parseInt(process.env.VITE_MAX_RECORDS_DEMO || '10'),
+    mode: process.env.VITE_APP_MODE || 'development'
+  };
+
   // Verify backend connectivity on app load
   React.useEffect(() => {
     // Attempt to fetch the health endpoint from the backend
@@ -44,8 +55,15 @@ function App() {
       .catch((error: any) => {
         console.error('Backend health check failed:', error);
       });
+
+    // Log app mode information
+    console.log('🚀 Starting in ' + appConfig.mode.toUpperCase() + ' mode');
+    if (appConfig.isDemo) {
+      console.log('🎭 Demo mode active - some features may be limited');
+      console.log(`📊 Max records per request: ${appConfig.maxRecords}`);
+    }
   }, []);
-  console.log('App component rendered');
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
@@ -66,10 +84,14 @@ function App() {
               <Route path="user-management" element={<UserManagement />} />
               <Route path="permission-management" element={<PermissionManagement />} />
               <Route path="hotel-branding" element={<HotelBranding />} />
+              <Route path="voucher-management" element={<VoucherManagement />} />
+              <Route path="discount-management" element={<DiscountManagement />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Router>
+        {/* Demo Watermark - shown in demo mode */}
+        <DemoWatermark visible={appConfig.isDemo && appConfig.showWatermark} />
       </AuthProvider>
     </ThemeProvider>
   );
